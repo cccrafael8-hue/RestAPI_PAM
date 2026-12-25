@@ -2,24 +2,32 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\Category;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
+    // Data contoh. Aman dijalankan berulang kali.
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        DB::table('roles')->insertOrIgnore(['name' => 'customer']);
+        DB::table('users')->insertOrIgnore([
+            'role_id' => DB::table('roles')->where('name', 'customer')->value('id'),
+            'name' => 'Pembeli Demo',
+            'email' => 'demo@nusamart.test',
         ]);
+
+        $drink = Category::firstOrCreate(['name' => 'Minuman']);
+        $tool = Category::firstOrCreate(['name' => 'Alat Seduh']);
+
+        foreach ([
+            [$drink, 'Matcha Uji Ceremonial', 145000, 14],
+            [$drink, 'Kopi Gayo Arabica 250g', 92000, 1],
+            [$tool, 'V60 Ceramic Dripper', 115000, 8],
+            [$tool, 'Tumbler Termos 500ml', 189000, 0],
+        ] as [$category, $name, $price, $stock]) {
+            $category->products()->firstOrCreate(['name' => $name], compact('price', 'stock'));
+        }
     }
 }

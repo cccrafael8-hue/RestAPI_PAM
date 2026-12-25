@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use Illuminate\Http\Request;
+
+class CategoryController extends Controller
+{
+    public function index()
+    {
+        return Category::withCount(['products' => fn ($q) => $q->where('is_active', true)])
+            ->orderBy('name')->get();
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate(['name' => 'required|string|max:100|unique:categories,name']);
+
+        return response()->json(Category::create($data), 201);
+    }
+
+    public function update(Request $request, Category $category)
+    {
+        $data = $request->validate(['name' => 'required|string|max:100|unique:categories,name,'.$category->id]);
+        $category->update($data);
+
+        return $category;
+    }
+
+    public function destroy(Category $category)
+    {
+        $count = $category->products()->where('is_active', true)->count();
+        if ($count > 0) {
+            return response()->json([
+                'message' => "Kategori '{$category->name}' masih memiliki {$count} produk. Pindahkan produk ke kategori lain terlebih dahulu.",
+            ], 409);
+        }
+        $category->delete();
+
+        return ['message' => 'Kategori dihapus'];
+    }
+}
