@@ -17,6 +17,7 @@ class Product extends Model
         'price',
         'stock',
         'weight',
+        'weight_grams',
         'image_url',
         'is_active',
     ];
@@ -27,6 +28,7 @@ class Product extends Model
             'price' => 'decimal:2',
             'stock' => 'integer',
             'weight' => 'integer',
+            'weight_grams' => 'integer',
             'is_active' => 'boolean',
         ];
     }
@@ -45,5 +47,10 @@ class Product extends Model
     {
         return $this->hasMany(ProductImage::class)
             ->orderBy('sort_order');
+    }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
     }
 }

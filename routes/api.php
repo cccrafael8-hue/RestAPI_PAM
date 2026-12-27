@@ -1,39 +1,36 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\OrderStatusController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Catalog\ProductDetailController;
+use App\Http\Controllers\Api\V1\Customer\ReviewController;
 use App\Models\Category;
-use App\Models\User;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Str;
-use Kreait\Laravel\Firebase\Facades\Firebase;
 
-// Login: tukar ID token Firebase dengan token API
-Route::post('/auth/firebase', function (Request $request) {
-    $request->validate(['id_token' => 'required|string']);
+// F01 - Registrasi & Login: tukar ID token Firebase dengan token API
+Route::post('/auth/firebase', [AuthController::class, 'firebase']);
 
-    try {
-        $token = Firebase::auth()->verifyIdToken($request->id_token);
-    } catch (\Throwable $e) {
-        report($e);
-        return response()->json(['message' => 'Token tidak valid'], 401);
-    }
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::post('/auth/logout', [AuthController::class, 'logout']);
+});
 
-    $email = $token->claims()->get('email');
+// F06 - Detail Produk (publik)
+Route::get('/v1/products/{product}', [ProductDetailController::class, 'show']);
+Route::get('/v1/products/{product}/reviews', [ProductDetailController::class, 'reviews']);
 
-    $user = User::firstOrCreate(
-        ['firebase_uid' => $token->claims()->get('sub')],
-        [
-            'name' => $token->claims()->get('name') ?? $email,
-            'email' => $email,
-            'password' => Str::random(40),
-        ]
-    );
+// F14 - Ulasan & Rating Produk (pelanggan)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/v1/order-items/{orderItem}/review', [ReviewController::class, 'show']);
+    Route::post('/v1/order-items/{orderItem}/review', [ReviewController::class, 'store']);
+});
 
-    return response()->json([
-        'token' => $user->createToken('flutter')->plainTextToken,
-        'user' => $user,
-    ]);
+// F11 - Kelola Status Pesanan (admin)
+Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    Route::get('/orders', [OrderStatusController::class, 'index']);
+    Route::get('/orders/{order}', [OrderStatusController::class, 'show']);
+    Route::put('/orders/{order}/status', [OrderStatusController::class, 'updateStatus']);
 });
 
 // TODO: tambahkan pengecekan role admin
