@@ -1,11 +1,14 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\OrderStatusController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Catalog\ProductDetailController;
+use App\Http\Controllers\Api\V1\Customer\OrderController;
 use App\Http\Controllers\Api\V1\Customer\ReviewController;
-use App\Models\Category;
+use App\Http\Controllers\Api\V1\Public\ProductController;
+use App\Http\Controllers\Api\V1\Shared\NotificationController;
 use Illuminate\Support\Facades\Route;
 
 // F01 - Registrasi & Login: tukar ID token Firebase dengan token API
@@ -36,19 +39,6 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(fun
 // TODO: tambahkan pengecekan role admin
 Route::prefix('v1/admin')->middleware('auth:sanctum')->group(function () {
 
-    // Daftar kategori aktif
-    Route::get('/categories', function () {
-        $categories = Category::query()
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name']);
-
-        return response()->json([
-            'success' => true,
-            'data' => $categories,
-        ]);
-    });
-
     // CRUD Kelola Produk
     Route::get('/products', [AdminProductController::class, 'index']);
     Route::post('/products', [AdminProductController::class, 'store']);
@@ -57,4 +47,27 @@ Route::prefix('v1/admin')->middleware('auth:sanctum')->group(function () {
     Route::patch('/products/{product}/deactivate', [AdminProductController::class, 'deactivate']);
     Route::patch('/products/{product}/toggle-status', [AdminProductController::class, 'toggleStatus']);
     Route::delete('/products/{product}', [AdminProductController::class, 'destroy']);
+});
+
+// F03 - Kelola Kategori (admin)
+Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    Route::get('/categories', [CategoryController::class, 'index']);
+    Route::post('/categories', [CategoryController::class, 'store']);
+    Route::put('/categories/{category}', [CategoryController::class, 'update']);
+    Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
+});
+
+// Daftar produk untuk keranjang (F07)
+Route::get('/v1/products', [ProductController::class, 'index']);
+
+Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
+    // F09 - Pembayaran Pesanan
+    Route::get('/orders/latest', [OrderController::class, 'latest']);
+    Route::post('/orders', [OrderController::class, 'store']);
+    Route::post('/orders/{order}/proof', [OrderController::class, 'proof']);
+    Route::post('/orders/{order}/verify', [OrderController::class, 'verify']); // simulasi admin (F10)
+
+    // F13 - Notifikasi
+    Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::post('/notifications/read', [NotificationController::class, 'read']);
 });
