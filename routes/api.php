@@ -5,7 +5,9 @@ use App\Http\Controllers\Api\V1\Admin\OrderStatusController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Catalog\ProductDetailController;
+use App\Http\Controllers\Api\V1\Customer\AddressController;
 use App\Http\Controllers\Api\V1\Customer\OrderController;
+use App\Http\Controllers\Api\V1\Customer\ProfileController;
 use App\Http\Controllers\Api\V1\Customer\ReviewController;
 use App\Http\Controllers\Api\V1\Public\ProductController;
 use App\Http\Controllers\Api\V1\Shared\NotificationController;
@@ -70,4 +72,16 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     // F13 - Notifikasi
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/read', [NotificationController::class, 'read']);
+});
+
+// F02 - Kelola Profil & Alamat
+Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'show']);
+    Route::put('/profile', [ProfileController::class, 'update']);
+
+    Route::get('/addresses', [AddressController::class, 'index']);
+    Route::post('/addresses', [AddressController::class, 'store']);
+    Route::put('/addresses/{id}', [AddressController::class, 'update']);
+    Route::patch('/addresses/{id}/default', [AddressController::class, 'setDefault']);
+    Route::delete('/addresses/{id}', [AddressController::class, 'destroy']);
 });

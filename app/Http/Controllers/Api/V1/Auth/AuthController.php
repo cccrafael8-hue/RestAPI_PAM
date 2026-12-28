@@ -53,11 +53,11 @@ class AuthController extends Controller
             ]
         );
 
-        // Sinkronkan nama/foto terbaru dari Firebase bila tersedia.
+        // Isi nama/foto dari Firebase hanya bila masih kosong (agar edit profil F02 tidak tertimpa).
         $updates = array_filter([
             'name' => $claims->get('name'),
             'photo_url' => $claims->get('picture'),
-        ], fn ($value) => filled($value));
+        ], fn ($value, $key) => filled($value) && blank($user->{$key}), ARRAY_FILTER_USE_BOTH);
 
         if ($updates !== []) {
             $user->fill($updates)->save();
