@@ -70,4 +70,5 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     // F13 - Notifikasi
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/read', [NotificationController::class, 'read']);
+    Route::post('/device-token', [NotificationController::class, 'saveToken']);
 });
