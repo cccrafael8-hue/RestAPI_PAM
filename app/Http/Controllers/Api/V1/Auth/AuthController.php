@@ -29,7 +29,11 @@ class AuthController extends Controller
         $request->validate(['id_token' => 'required|string']);
 
         try {
-            $token = Firebase::auth()->verifyIdToken($request->id_token);
+            $token = Firebase::auth()->verifyIdToken(
+                $request->id_token,
+                checkIfRevoked: false,
+                leewayInSeconds: 300,
+            );
         } catch (\Throwable $e) {
             report($e);
 
@@ -99,12 +103,14 @@ class AuthController extends Controller
      */
     private function userPayload(User $user): array
     {
+        $role = $user->isAdmin() ? 'admin' : ($user->role ?? 'customer');
+
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
-            'role' => $user->role ?? 'customer',
+            'role' => $role,
             'photo_url' => $user->photo_url,
         ];
     }

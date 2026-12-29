@@ -26,7 +26,14 @@ class EnsureUserRole
             ], 401);
         }
 
-        if (! in_array($user->role, $roles, true)) {
+        $userRole = strtolower(trim((string) ($user->role ?? '')));
+        $roleId = (int) ($user->role_id ?? 0);
+
+        $matches = in_array($userRole, $roles, true)
+            || ($roleId === 1 && in_array('admin', $roles, true))
+            || ($roleId === 2 && in_array('customer', $roles, true));
+
+        if (! $matches) {
             return response()->json([
                 'success' => false,
                 'message' => 'Anda tidak memiliki akses ke fitur ini.',

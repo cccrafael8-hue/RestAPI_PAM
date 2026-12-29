@@ -34,7 +34,7 @@ class User extends Authenticatable
 
     public function isAdmin(): bool
     {
-        return $this->role === 'admin';
+        return strtolower(trim((string) $this->role)) === 'admin' || (int) ($this->role_id ?? 0) === 1;
     }
 
     /** F02 - Alamat pengiriman milik pengguna. */

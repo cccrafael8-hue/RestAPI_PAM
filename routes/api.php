@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
+use App\Http\Controllers\Api\V1\Admin\DashboardController;
 use App\Http\Controllers\Api\V1\Admin\OrderStatusController;
 use App\Http\Controllers\Api\V1\Admin\PaymentVerificationController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
@@ -16,7 +17,12 @@ use App\Http\Controllers\Api\V1\Public\ProductController;
 use App\Http\Controllers\Api\V1\Shared\NotificationController;
 use Illuminate\Support\Facades\Route;
 
-// F01 - Registrasi & Login: tukar ID token Firebase dengan token API
+/*
+|--------------------------------------------------------------------------
+| F01 - Registrasi & Login
+|--------------------------------------------------------------------------
+*/
+// Tukar ID token Firebase dengan token API
 Route::post('/auth/firebase', [AuthController::class, 'firebase']);
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -24,27 +30,35 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
 });
 
-// F06 - Detail Produk (publik)
+/*
+|--------------------------------------------------------------------------
+| Publik (tanpa login)
+|--------------------------------------------------------------------------
+*/
+// F06 - Detail Produk
 Route::get('/v1/products/{product}', [ProductDetailController::class, 'show']);
 Route::get('/v1/products/{product}/reviews', [ProductDetailController::class, 'reviews']);
 
-// F14 - Ulasan & Rating Produk (pelanggan)
-Route::middleware('auth:sanctum')->group(function () {
-    Route::get('/v1/order-items/{orderItem}/review', [ReviewController::class, 'show']);
-    Route::post('/v1/order-items/{orderItem}/review', [ReviewController::class, 'store']);
-});
+// Daftar produk untuk keranjang (F07)
+Route::get('/v1/products', [ProductController::class, 'index']);
 
-// F11 - Kelola Status Pesanan (admin)
+/*
+|--------------------------------------------------------------------------
+| Admin (wajib login + role admin)
+|--------------------------------------------------------------------------
+*/
 Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(function () {
-    Route::get('/orders', [OrderStatusController::class, 'index']);
-    Route::get('/orders/{order}', [OrderStatusController::class, 'show']);
-    Route::put('/orders/{order}/status', [OrderStatusController::class, 'updateStatus']);
-});
 
-// TODO: tambahkan pengecekan role admin
-Route::prefix('v1/admin')->middleware('auth:sanctum')->group(function () {
+    // F16 - Dashboard Penjualan
+    Route::get('/dashboard', [DashboardController::class, 'index']);
 
-    // CRUD Kelola Produk
+    // F03 - Kelola Kategori
+    Route::get('/categories', [CategoryController::class, 'index']);
+    Route::post('/categories', [CategoryController::class, 'store']);
+    Route::put('/categories/{category}', [CategoryController::class, 'update']);
+    Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
+
+    // F04 - Kelola Produk
     Route::get('/products', [AdminProductController::class, 'index']);
     Route::post('/products', [AdminProductController::class, 'store']);
     Route::get('/products/{product}', [AdminProductController::class, 'show']);
@@ -52,20 +66,20 @@ Route::prefix('v1/admin')->middleware('auth:sanctum')->group(function () {
     Route::patch('/products/{product}/deactivate', [AdminProductController::class, 'deactivate']);
     Route::patch('/products/{product}/toggle-status', [AdminProductController::class, 'toggleStatus']);
     Route::delete('/products/{product}', [AdminProductController::class, 'destroy']);
+
+    // F11 - Kelola Status Pesanan
+    Route::get('/orders', [OrderStatusController::class, 'index']);
+    Route::get('/orders/{order}', [OrderStatusController::class, 'show']);
+    Route::put('/orders/{order}/status', [OrderStatusController::class, 'updateStatus']);
 });
 
-// F03 - Kelola Kategori (admin)
-Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(function () {
-    Route::get('/categories', [CategoryController::class, 'index']);
-    Route::post('/categories', [CategoryController::class, 'store']);
-    Route::put('/categories/{category}', [CategoryController::class, 'update']);
-    Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
-});
-
-// Daftar produk untuk keranjang (F07)
-Route::get('/v1/products', [ProductController::class, 'index']);
-
+/*
+|--------------------------------------------------------------------------
+| Pelanggan (wajib login)
+|--------------------------------------------------------------------------
+*/
 Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
+
     // F09 - Pembayaran Pesanan
     Route::get('/orders/latest', [OrderController::class, 'latest']);
     Route::post('/orders', [OrderController::class, 'store']);
@@ -76,6 +90,10 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/read', [NotificationController::class, 'read']);
     Route::post('/device-token', [NotificationController::class, 'saveToken']);
+
+    // F14 - Ulasan & Rating Produk
+    Route::get('/order-items/{orderItem}/review', [ReviewController::class, 'show']);
+    Route::post('/order-items/{orderItem}/review', [ReviewController::class, 'store']);
 });
 
 // F05 - Katalog & Pencarian Produk (publik)
@@ -105,4 +123,15 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(fun
     Route::get('/payments/{payment}', [PaymentVerificationController::class, 'show']);
     Route::post('/payments/{payment}/approve', [PaymentVerificationController::class, 'approve']);
     Route::post('/payments/{payment}/reject', [PaymentVerificationController::class, 'reject']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| F05 - Katalog Publik & F08 - Checkout Pelanggan
+|--------------------------------------------------------------------------
+*/
+require __DIR__ . '/api/public.php';
+
+Route::middleware('auth:sanctum')->group(function () {
+    require __DIR__ . '/api/customer.php';
 });

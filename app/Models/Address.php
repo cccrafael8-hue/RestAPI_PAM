@@ -12,6 +12,7 @@ class Address extends Model
 {
     protected $fillable = [
         'user_id',
+        'province',
         'label',
         'recipient_name',
         'phone',
