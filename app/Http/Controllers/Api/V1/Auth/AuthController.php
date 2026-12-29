@@ -95,7 +95,7 @@ class AuthController extends Controller
     }
 
     /**
-     * @return array{id: int, name: string, email: string, role: string, photo_url: ?string}
+     * @return array{id: int, name: string, email: string, phone: ?string, role: string, photo_url: ?string}
      */
     private function userPayload(User $user): array
     {
@@ -103,6 +103,7 @@ class AuthController extends Controller
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'phone' => $user->phone,
             'role' => $user->role ?? 'customer',
             'photo_url' => $user->photo_url,
         ];

@@ -2,10 +2,15 @@
 
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\OrderStatusController;
+use App\Http\Controllers\Api\V1\Admin\PaymentVerificationController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Catalog\CatalogController;
 use App\Http\Controllers\Api\V1\Catalog\ProductDetailController;
+use App\Http\Controllers\Api\V1\Customer\AddressController;
+use App\Http\Controllers\Api\V1\Customer\InvoiceController;
 use App\Http\Controllers\Api\V1\Customer\OrderController;
+use App\Http\Controllers\Api\V1\Customer\ProfileController;
 use App\Http\Controllers\Api\V1\Customer\ReviewController;
 use App\Http\Controllers\Api\V1\Public\ProductController;
 use App\Http\Controllers\Api\V1\Shared\NotificationController;
@@ -71,4 +76,33 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/read', [NotificationController::class, 'read']);
     Route::post('/device-token', [NotificationController::class, 'saveToken']);
+});
+
+// F05 - Katalog & Pencarian Produk (publik)
+Route::get('/v1/catalog', [CatalogController::class, 'index']);
+Route::get('/v1/categories', [CatalogController::class, 'categories']);
+
+// F02 - Kelola Profil & Alamat (pelanggan)
+Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'show']);
+    Route::put('/profile', [ProfileController::class, 'update']);
+    Route::post('/profile/photo', [ProfileController::class, 'uploadPhoto']);
+
+    Route::get('/addresses', [AddressController::class, 'index']);
+    Route::post('/addresses', [AddressController::class, 'store']);
+    Route::get('/addresses/{address}', [AddressController::class, 'show']);
+    Route::put('/addresses/{address}', [AddressController::class, 'update']);
+    Route::delete('/addresses/{address}', [AddressController::class, 'destroy']);
+    Route::put('/addresses/{address}/default', [AddressController::class, 'setDefault']);
+
+    // F15 - Invoice pesanan milik pelanggan
+    Route::get('/orders/{order}/invoice', [InvoiceController::class, 'show']);
+});
+
+// F10 - Verifikasi Pembayaran (admin)
+Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    Route::get('/payments', [PaymentVerificationController::class, 'index']);
+    Route::get('/payments/{payment}', [PaymentVerificationController::class, 'show']);
+    Route::post('/payments/{payment}/approve', [PaymentVerificationController::class, 'approve']);
+    Route::post('/payments/{payment}/reject', [PaymentVerificationController::class, 'reject']);
 });
