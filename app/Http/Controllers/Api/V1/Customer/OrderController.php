@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api\V1\Customer;
 
 use App\Http\Controllers\Controller;
+use App\Models\Address;
 use App\Models\Notification;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -21,16 +23,108 @@ class OrderController extends Controller
         return ['order' => $order ? $this->show($this->expire($order)) : null];
     }
 
+    /**
+     * F08 - Validasi stok dan harga terbaru item keranjang lokal (SQLite) sebelum checkout.
+     */
+    public function validateCart(Request $request)
+    {
+        $data = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required|integer|distinct',
+            'items.*.qty' => 'required|integer|min:1',
+            'items.*.price' => 'nullable|numeric|min:0',
+        ]);
+
+        $ids = collect($data['items'])->pluck('product_id')->all();
+        $products = Product::query()->whereIn('id', $ids)->get()->keyBy('id');
+
+        $valid = true;
+        $subtotal = 0;
+        $items = [];
+        $adjustments = [];
+
+        foreach ($data['items'] as $input) {
+            $product = $products->get($input['product_id']);
+            $requestedQty = (int) $input['qty'];
+            $clientPrice = isset($input['price']) ? (int) $input['price'] : null;
+
+            if (! $product || ! $product->is_active || $product->stock <= 0) {
+                $valid = false;
+                $adjustments[] = [
+                    'product_id' => (int) $input['product_id'],
+                    'type' => 'out_of_stock',
+                    'message' => 'Produk tidak tersedia atau stok habis.',
+                    'old_qty' => $requestedQty,
+                    'new_qty' => 0,
+                ];
+
+                continue;
+            }
+
+            $latestPrice = (int) $product->price;
+            $finalQty = min($requestedQty, (int) $product->stock);
+
+            if ($requestedQty > $product->stock) {
+                $valid = false;
+                $adjustments[] = [
+                    'product_id' => $product->id,
+                    'type' => 'stock_changed',
+                    'message' => "Stok {$product->name} tersisa {$product->stock}.",
+                    'old_qty' => $requestedQty,
+                    'new_qty' => $finalQty,
+                ];
+            }
+
+            if ($clientPrice !== null && $clientPrice !== $latestPrice) {
+                $valid = false;
+                $adjustments[] = [
+                    'product_id' => $product->id,
+                    'type' => 'price_changed',
+                    'message' => "Harga {$product->name} berubah menjadi Rp ".number_format($latestPrice, 0, ',', '.').'.',
+                    'old_price' => $clientPrice,
+                    'new_price' => $latestPrice,
+                ];
+            }
+
+            $lineSubtotal = $latestPrice * $finalQty;
+            $subtotal += $lineSubtotal;
+
+            $items[] = [
+                'product_id' => $product->id,
+                'name' => $product->name,
+                'price' => $latestPrice,
+                'stock' => (int) $product->stock,
+                'qty' => $finalQty,
+                'subtotal' => $lineSubtotal,
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'valid' => $valid,
+            'subtotal' => $subtotal,
+            'shipping_cost' => self::SHIPPING,
+            'total' => $subtotal + self::SHIPPING,
+            'items' => $items,
+            'adjustments' => $adjustments,
+        ]);
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|distinct|exists:products,id',
             'items.*.qty' => 'required|integer|min:1',
+            'address_id' => 'nullable|integer|exists:addresses,id',
+            'courier' => 'nullable|string|max:100',
         ]);
         $user = $request->user();
 
-        $order = DB::transaction(function () use ($data, $user) {
+        $addressSnapshot = $this->resolveAddressSnapshot($user, $data['address_id'] ?? null);
+        $courier = $data['courier'] ?? 'JNE';
+
+        $order = DB::transaction(function () use ($data, $user, $addressSnapshot, $courier) {
             $lines = [];
             $subtotal = 0;
             foreach ($data['items'] as $item) {
@@ -48,16 +142,11 @@ class OrderController extends Controller
                 $subtotal += $price * $item['qty'];
             }
 
-            // Alamat contoh. Alamat asli diisi di Checkout (F08).
             $order = Order::create([
                 'user_id' => $user->id,
                 'order_number' => 'ORD-'.now()->format('Ymd').'-'.Str::upper(Str::random(6)),
-                'address_snapshot' => [
-                    'recipient' => $user->name,
-                    'phone' => '081200000000',
-                    'address' => 'Alamat contoh, Laguboti',
-                ],
-                'courier' => 'JNE',
+                'address_snapshot' => $addressSnapshot,
+                'courier' => $courier,
                 'subtotal' => $subtotal,
                 'shipping_cost' => self::SHIPPING,
                 'total' => $subtotal + self::SHIPPING,
@@ -69,6 +158,7 @@ class OrderController extends Controller
             }
             $this->log($order, 'Pesanan dibuat');
             $this->notify($order, 'Pesanan Dibuat', "Bayar {$order->order_number} dalam 24 jam.");
+            $this->notifyAdmins($order, 'Pesanan Baru Masuk', "{$order->order_number} dari {$user->name} menunggu pembayaran.");
 
             return $order;
         });
@@ -93,12 +183,13 @@ class OrderController extends Controller
             'bank_name' => $data['bank'],
             'sender_name' => $data['sender'],
             'amount' => $order->total,
-            'proof_image' => $request->file('proof')->store('proofs'),
+            'proof_image' => $request->file('proof')->store('proofs', 'public'),
             'status' => 'pending',
         ]);
         $order->update(['status' => Order::STATUS_MENUNGGU_VERIFIKASI]);
         $this->log($order, 'Bukti pembayaran dikirim');
         $this->notify($order, 'Bukti Pembayaran Terkirim', "{$order->order_number} menunggu verifikasi Admin.");
+        $this->notifyAdmins($order, 'Bukti Pembayaran Masuk', "{$order->order_number} menunggu verifikasi pembayaran.");
 
         return $this->show($order);
     }
@@ -190,5 +281,60 @@ class OrderController extends Controller
             'type' => 'order',
             'reference_id' => $order->id,
         ]);
+    }
+
+    private function notifyAdmins(Order $order, string $title, string $body): void
+    {
+        $adminIds = User::query()
+            ->where(function ($query) {
+                $query->where('role', 'admin')
+                    ->orWhere('role_id', 1);
+            })
+            ->pluck('id');
+
+        foreach ($adminIds as $adminId) {
+            Notification::create([
+                'user_id' => $adminId,
+                'title' => $title,
+                'body' => $body,
+                'type' => 'payment_verification',
+                'reference_id' => $order->id,
+            ]);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function resolveAddressSnapshot(User $user, ?int $addressId): array
+    {
+        $query = Address::query()->where('user_id', $user->id);
+
+        if ($addressId !== null) {
+            $address = (clone $query)->find($addressId);
+            abort_unless($address !== null, 403, 'Alamat yang dipilih bukan milik akun Anda.');
+        } else {
+            $address = (clone $query)->orderByDesc('is_default')->latest('id')->first();
+        }
+
+        if ($address) {
+            return [
+                'recipient' => $address->recipient_name,
+                'phone' => $address->phone,
+                'address' => $address->address,
+                'province' => $address->province,
+                'city' => $address->city,
+                'district' => $address->district,
+                'postal_code' => $address->postal_code,
+                'latitude' => $address->latitude !== null ? (float) $address->latitude : null,
+                'longitude' => $address->longitude !== null ? (float) $address->longitude : null,
+            ];
+        }
+
+        return [
+            'recipient' => $user->name,
+            'phone' => $user->phone ?? '081200000000',
+            'address' => 'Alamat contoh, Laguboti',
+        ];
     }
 }

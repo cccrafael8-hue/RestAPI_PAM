@@ -3,6 +3,7 @@
 namespace App\Services\Order;
 
 use App\Models\Address;
+use App\Models\Notification;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusLog;
@@ -12,11 +13,22 @@ use App\Models\Voucher;
 use App\Services\Cart\CartValidationService;
 use App\Services\Shipping\ShippingService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CheckoutService
 {
+    /** @var array<string, array{code: string, name: string, rate_per_kg: float, etd: string}> */
+    private const DEFAULT_COURIERS = [
+        'jne' => ['code' => 'JNE', 'name' => 'JNE Reguler', 'rate_per_kg' => 18000, 'etd' => '2-3 hari'],
+        'jne_reg' => ['code' => 'JNE_REG', 'name' => 'JNE Reguler', 'rate_per_kg' => 18000, 'etd' => '2-3 hari'],
+        'jnt' => ['code' => 'JNT', 'name' => 'J&T Express', 'rate_per_kg' => 17000, 'etd' => '2-3 hari'],
+        'sicepat' => ['code' => 'SICEPAT', 'name' => 'SiCepat REG', 'rate_per_kg' => 16000, 'etd' => '2-4 hari'],
+        'anteraja' => ['code' => 'ANTERAJA', 'name' => 'AnterAja Reguler', 'rate_per_kg' => 15000, 'etd' => '2-4 hari'],
+        'pos' => ['code' => 'POS', 'name' => 'POS Indonesia', 'rate_per_kg' => 14000, 'etd' => '3-5 hari'],
+    ];
+
     public function __construct(
         private readonly CartValidationService $cartValidation,
         private readonly ShippingService $shippingService,
@@ -25,10 +37,7 @@ class CheckoutService
 
     public function preview(User $user, array $payload): array
     {
-        $courier = ShippingCourier::query()
-            ->where('code', $payload['courier_code'])
-            ->where('is_active', true)
-            ->firstOrFail();
+        $courier = $this->resolveCourier($payload['courier_code']);
 
         $cart = $this->cartValidation->validateItems($payload['items'], lockForUpdate: false);
         $shippingCost = $this->shippingService->calculate($courier, $cart['total_weight_grams']);
@@ -71,10 +80,7 @@ class CheckoutService
                 ->where('user_id', $user->id)
                 ->firstOrFail();
 
-            $courier = ShippingCourier::query()
-                ->where('code', $payload['courier_code'])
-                ->where('is_active', true)
-                ->firstOrFail();
+            $courier = $this->resolveCourier($payload['courier_code']);
 
             $cart = $this->cartValidation->validateItems($payload['items'], lockForUpdate: true);
 
@@ -103,23 +109,30 @@ class CheckoutService
 
             $total = max(0, $cart['subtotal'] + $shippingCost - $discount);
             $datePart = now()->format('Ymd');
-            $suffix = strtoupper(Str::random(4));
+            $suffix = strtoupper(Str::random(6));
+
+            $addressSnapshot = [
+                'recipient' => $address->recipient_name,
+                'phone' => $address->phone,
+                'address' => $address->address,
+                'province' => $address->province,
+                'city' => $address->city,
+                'district' => $address->district,
+                'postal_code' => $address->postal_code,
+                'latitude' => $address->latitude !== null ? (float) $address->latitude : null,
+                'longitude' => $address->longitude !== null ? (float) $address->longitude : null,
+            ];
 
             $order = Order::create([
                 'order_number' => "ORD-{$datePart}-{$suffix}",
-                'invoice_number' => "INV/{$datePart}/{$suffix}",
                 'user_id' => $user->id,
-                'status' => 'pending_payment',
-                'shipping_recipient' => $address->recipient_name,
-                'shipping_phone' => $address->phone,
-                'shipping_address' => $address->full_address,
-                'shipping_courier' => $courier->name,
+                'status' => Order::STATUS_MENUNGGU_PEMBAYARAN,
+                'address_snapshot' => $addressSnapshot,
+                'courier' => $courier->name,
                 'subtotal' => $cart['subtotal'],
                 'shipping_cost' => $shippingCost,
-                'discount_amount' => $discount,
                 'total' => $total,
                 'payment_deadline' => now()->addHours(24),
-                'notes' => $payload['notes'] ?? null,
             ]);
 
             foreach ($cart['items'] as $item) {
@@ -129,8 +142,7 @@ class CheckoutService
                     'product_id' => $product->id,
                     'product_name' => $item['product_name'],
                     'price' => $item['price'],
-                    'weight_grams' => $item['weight_grams'],
-                    'qty' => $item['qty'],
+                    'quantity' => $item['qty'],
                     'subtotal' => $item['subtotal'],
                 ]);
 
@@ -143,10 +155,17 @@ class CheckoutService
 
             OrderStatusLog::create([
                 'order_id' => $order->id,
-                'from_status' => null,
-                'to_status' => 'pending_payment',
+                'status' => Order::STATUS_MENUNGGU_PEMBAYARAN,
                 'note' => 'Pesanan dibuat, menunggu pembayaran dalam 24 jam.',
                 'changed_by' => $user->id,
+            ]);
+
+            Notification::create([
+                'user_id' => $user->id,
+                'title' => 'Pesanan Dibuat',
+                'body' => "Bayar {$order->order_number} dalam 24 jam.",
+                'type' => 'order',
+                'reference_id' => $order->id,
             ]);
 
             return [
@@ -154,6 +173,30 @@ class CheckoutService
                 'order' => $order->load('items'),
             ];
         });
+    }
+
+    private function resolveCourier(string $code): ShippingCourier
+    {
+        $normalized = strtolower(trim($code));
+
+        if (Schema::hasTable('shipping_couriers')) {
+            $courier = ShippingCourier::query()
+                ->whereRaw('LOWER(code) = ?', [$normalized])
+                ->where('is_active', true)
+                ->first();
+
+            if ($courier) {
+                return $courier;
+            }
+        }
+
+        if (isset(self::DEFAULT_COURIERS[$normalized])) {
+            return new ShippingCourier(self::DEFAULT_COURIERS[$normalized]);
+        }
+
+        throw ValidationException::withMessages([
+            'courier_code' => ['Jasa kirim yang dipilih tidak tersedia.'],
+        ]);
     }
 
     /**
@@ -164,7 +207,7 @@ class CheckoutService
         float $subtotal,
         bool $lockForUpdate = false,
     ): array {
-        if (!$code || trim($code) === '') {
+        if (! $code || trim($code) === '' || ! Schema::hasTable('vouchers')) {
             return [null, 0.0];
         }
 
@@ -178,7 +221,7 @@ class CheckoutService
 
         /** @var Voucher|null $voucher */
         $voucher = $query->first();
-        if (!$voucher) {
+        if (! $voucher) {
             return [null, 0.0];
         }
 

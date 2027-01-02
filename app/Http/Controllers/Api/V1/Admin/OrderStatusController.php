@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Notification;
 use App\Models\Order;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -125,6 +127,14 @@ class OrderStatusController extends Controller
                 $locked->cancellation_reason = $validated['cancellation_reason'];
             }
 
+            if ($target === Order::STATUS_SELESAI && Schema::hasColumn('products', 'sold_count')) {
+                foreach ($locked->items()->get() as $item) {
+                    Product::query()
+                        ->whereKey($item->product_id)
+                        ->increment('sold_count', $item->quantity);
+                }
+            }
+
             if ($target === Order::STATUS_DIKIRIM) {
                 $locked->tracking_number = $validated['tracking_number'];
                 if (filled($validated['courier'] ?? null)) {
@@ -142,6 +152,8 @@ class OrderStatusController extends Controller
                     : ($validated['tracking_number'] ?? null),
                 'changed_by' => $request->user()->id,
             ]);
+
+            $this->notifyStatusChanged($locked, $target, $validated);
 
             return $locked;
         });
@@ -218,6 +230,43 @@ class OrderStatusController extends Controller
                 'changed_by' => $log->changed_by,
                 'created_at' => $log->created_at?->toIso8601String(),
             ])->all(),
+        ]);
+    }
+
+    /**
+     * F11 / F13 - Kirim notifikasi ke pelanggan setiap status pesanan berubah.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function notifyStatusChanged(Order $order, string $target, array $validated): void
+    {
+        [$title, $body] = match ($target) {
+            Order::STATUS_DIKIRIM => [
+                'Pesanan Dikirim',
+                "{$order->order_number} telah dikirim".
+                    ($order->courier ? " via {$order->courier}" : '').
+                    ($order->tracking_number ? " (Resi: {$order->tracking_number})." : '.'),
+            ],
+            Order::STATUS_SELESAI => [
+                'Pesanan Selesai',
+                "{$order->order_number} telah selesai. Anda dapat memberi ulasan dan mengunduh invoice.",
+            ],
+            Order::STATUS_DIBATALKAN => [
+                'Pesanan Dibatalkan',
+                "{$order->order_number} dibatalkan: ".($validated['cancellation_reason'] ?? 'Dibatalkan oleh Admin.'),
+            ],
+            default => [
+                'Status Pesanan Diperbarui',
+                "{$order->order_number} kini berstatus {$order->statusLabel()}.",
+            ],
+        };
+
+        Notification::create([
+            'user_id' => $order->user_id,
+            'title' => $title,
+            'body' => $body,
+            'type' => 'order',
+            'reference_id' => $order->id,
         ]);
     }
 }

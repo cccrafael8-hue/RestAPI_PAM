@@ -125,15 +125,9 @@ class DashboardService
     {
         return DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
-            ->whereIn('orders.status', self::VERIFIED_ORDER_STATUSES)
-            ->whereExists(function ($query) use ($start, $end) {
-                $query->select(DB::raw(1))
-                    ->from('payments')
-                    ->whereColumn('payments.order_id', 'orders.id')
-                    ->where('payments.status', 'approved')
-                    ->whereRaw('COALESCE(payments.verified_at, payments.updated_at) >= ?', [$start])
-                    ->whereRaw('COALESCE(payments.verified_at, payments.updated_at) < ?', [$end]);
-            })
+            ->where('orders.status', Order::STATUS_SELESAI)
+            ->where('orders.updated_at', '>=', $start)
+            ->where('orders.updated_at', '<=', $end)
             ->select(
                 'order_items.product_id',
                 'order_items.product_name as name',
@@ -149,6 +143,10 @@ class DashboardService
                 'product_id' => (int) $row->product_id,
                 'name' => $row->name,
                 'sold_count' => (int) $row->sold_count,
+                'total_sold' => (int) $row->sold_count,
+                'sold' => (int) $row->sold_count,
+                'qty' => (int) $row->sold_count,
+                'total_qty' => (int) $row->sold_count,
                 'revenue' => (float) $row->revenue,
             ])
             ->values()

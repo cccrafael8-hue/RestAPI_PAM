@@ -9,6 +9,7 @@ class Review extends Model
 {
     protected $fillable = [
         'order_item_id',
+        'order_id',
         'product_id',
         'user_id',
         'rating',

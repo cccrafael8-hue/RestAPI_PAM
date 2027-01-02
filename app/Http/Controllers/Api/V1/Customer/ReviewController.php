@@ -8,6 +8,7 @@ use App\Models\OrderItem;
 use App\Models\Review;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * F14 - Ulasan & Rating Produk (pelanggan).
@@ -58,25 +59,44 @@ class ReviewController extends Controller
             ], 409);
         }
 
-        $review = Review::create([
+        $attributes = [
             'order_item_id' => $orderItem->id,
             'product_id' => $orderItem->product_id,
             'user_id' => $request->user()->id,
             'rating' => $validated['rating'],
             'comment' => $validated['comment'] ?? null,
-        ]);
+        ];
+
+        if (Schema::hasColumn('reviews', 'order_id')) {
+            $attributes['order_id'] = $orderItem->order_id;
+        }
+
+        $review = Review::create($attributes);
 
         $review->load('user:id,name');
 
         $product = $orderItem->product;
+        $ratingAvg = round((float) ($product->reviews()->avg('rating') ?? 0), 2);
+        $ratingCount = $product->reviews()->count();
+
+        $productUpdates = [];
+        if (Schema::hasColumn('products', 'rating_avg')) {
+            $productUpdates['rating_avg'] = $ratingAvg;
+        }
+        if (Schema::hasColumn('products', 'rating_count')) {
+            $productUpdates['rating_count'] = $ratingCount;
+        }
+        if ($productUpdates !== []) {
+            $product->forceFill($productUpdates)->save();
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'Ulasan berhasil dikirim.',
             'data' => array_merge($this->reviewPayload($review), [
                 'product_id' => $product->id,
-                'rating_avg' => round((float) ($product->reviews()->avg('rating') ?? 0), 2),
-                'rating_count' => $product->reviews()->count(),
+                'rating_avg' => $ratingAvg,
+                'rating_count' => $ratingCount,
             ]),
         ], 201);
     }

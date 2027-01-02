@@ -15,7 +15,7 @@ class StoreCheckoutRequest extends FormRequest
     {
         return [
             'address_id' => ['required', 'integer', 'exists:addresses,id'],
-            'courier_code' => ['required', 'string', 'exists:shipping_couriers,code'],
+            'courier_code' => ['required', 'string', 'max:50'],
             'voucher_code' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:500'],
             'items' => ['required', 'array', 'min:1'],

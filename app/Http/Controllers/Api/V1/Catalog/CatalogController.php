@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Catalog;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,10 +39,12 @@ class CatalogController extends Controller
             ->with(['category:id,name', 'images'])
             ->withCount('reviews')
             ->withAvg('reviews', 'rating')
-            ->withSum('orderItems', 'quantity');
+            ->withSum(['orderItems as sold_count_sum' => function ($orderItemQuery) {
+                $orderItemQuery->whereHas('order', fn ($orderQuery) => $orderQuery->where('status', Order::STATUS_SELESAI));
+            }], 'quantity');
 
         if (! empty($data['search'])) {
-            $query->where('name', 'like', '%'.$data['search'].'%');
+            $query->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($data['search']).'%']);
         }
 
         if (! empty($data['category_id'])) {
@@ -58,7 +61,7 @@ class CatalogController extends Controller
 
         match ($data['sort'] ?? 'terbaru') {
             'termurah' => $query->orderBy('price')->orderByDesc('id'),
-            'terlaris' => $query->orderByDesc('order_items_sum_quantity')->orderByDesc('id'),
+            'terlaris' => $query->orderByDesc('sold_count_sum')->orderByDesc('id'),
             default => $query->latest('id'),
         };
 
@@ -117,7 +120,7 @@ class CatalogController extends Controller
             ] : null,
             'rating_avg' => round((float) ($product->reviews_avg_rating ?? 0), 1),
             'rating_count' => (int) $product->reviews_count,
-            'sold_count' => (int) ($product->order_items_sum_quantity ?? 0),
+            'sold_count' => (int) ($product->sold_count_sum ?? 0),
         ];
     }
 

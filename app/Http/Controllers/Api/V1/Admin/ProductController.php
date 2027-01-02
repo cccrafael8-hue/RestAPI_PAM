@@ -11,11 +11,18 @@ use Illuminate\Support\Facades\DB;
 
 class ProductController extends Controller
 {
+    private const LOW_STOCK_THRESHOLD = 5;
+
     // Menampilkan semua produk
-    public function index()
+    public function index(Request $request)
     {
-        $products = Product::with('category')
+        $search = trim((string) $request->query('search', ''));
+
+        $products = Product::with(['category', 'images'])
             ->withCount('orderItems')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']);
+            })
             ->orderByDesc('id')
             ->get();
 
@@ -36,9 +43,9 @@ class ProductController extends Controller
             'category_id' => ['required', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'price' => ['required', 'numeric', 'gt:0'],
             'stock' => ['required', 'integer', 'min:0'],
-            'weight_grams' => ['required', 'integer', 'min:0'],
+            'weight_grams' => ['required', 'integer', 'gt:0'],
             'is_active' => ['sometimes', 'boolean'],
 
             'images' => ['nullable', 'array', 'max:10'],
@@ -112,9 +119,9 @@ class ProductController extends Controller
             'category_id' => ['sometimes', 'required', 'exists:categories,id'],
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'price' => ['sometimes', 'required', 'numeric', 'min:0'],
+            'price' => ['sometimes', 'required', 'numeric', 'gt:0'],
             'stock' => ['sometimes', 'required', 'integer', 'min:0'],
-            'weight_grams' => ['sometimes', 'required', 'integer', 'min:0'],
+            'weight_grams' => ['sometimes', 'required', 'integer', 'gt:0'],
             'is_active' => ['sometimes', 'boolean'],
 
             'images' => ['nullable', 'array', 'max:10'],
@@ -246,6 +253,13 @@ class ProductController extends Controller
             'description' => $product->description,
             'price' => $product->price,
             'stock' => $product->stock,
+            'stock_status' => match (true) {
+                (int) $product->stock <= 0 => 'out_of_stock',
+                (int) $product->stock <= self::LOW_STOCK_THRESHOLD => 'low_stock',
+                default => 'in_stock',
+            },
+            'is_low_stock' => (int) $product->stock > 0 && (int) $product->stock <= self::LOW_STOCK_THRESHOLD,
+            'order_items_count' => (int) ($product->order_items_count ?? 0),
             'weight_grams' => $product->weight_grams,
             'image_url' => $product->image_url
                 ? Storage::disk('public')->url($product->image_url)

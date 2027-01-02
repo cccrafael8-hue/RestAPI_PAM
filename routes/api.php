@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Catalog\ProductDetailController;
 use App\Http\Controllers\Api\V1\Customer\AddressController;
 use App\Http\Controllers\Api\V1\Customer\InvoiceController;
 use App\Http\Controllers\Api\V1\Customer\OrderController;
+use App\Http\Controllers\Api\V1\Customer\OrderHistoryController;
 use App\Http\Controllers\Api\V1\Customer\ProfileController;
 use App\Http\Controllers\Api\V1\Customer\ReviewController;
 use App\Http\Controllers\Api\V1\Public\ProductController;
@@ -80,10 +81,18 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'role:admin'])->group(fun
 */
 Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
 
-    // F09 - Pembayaran Pesanan
+    // F08 - Validasi keranjang sebelum checkout
+    Route::post('/cart/validate', [OrderController::class, 'validateCart']);
+
+    // F09 - Pembayaran Pesanan & F12 - Riwayat dan Lacak Pesanan
+    Route::get('/orders', [OrderHistoryController::class, 'index']);
     Route::get('/orders/latest', [OrderController::class, 'latest']);
     Route::post('/orders', [OrderController::class, 'store']);
+    Route::get('/orders/{order}', [OrderHistoryController::class, 'show']);
     Route::post('/orders/{order}/proof', [OrderController::class, 'proof']);
+    Route::post('/orders/{order}/confirm', [OrderHistoryController::class, 'confirmReceived']);
+    Route::post('/orders/{order}/confirm-received', [OrderHistoryController::class, 'confirmReceived']);
+    Route::post('/orders/{order}/cancel', [OrderHistoryController::class, 'cancel']);
     Route::post('/orders/{order}/verify', [OrderController::class, 'verify']); // simulasi admin (F10)
 
     // F13 - Notifikasi

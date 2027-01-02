@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Public;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CatalogProductResource;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +29,12 @@ class CatalogController extends Controller
     {
         $query = Product::query()
             ->where('is_active', true)
-            ->with(['category:id,name', 'images']);
+            ->with(['category:id,name', 'images'])
+            ->withCount('reviews')
+            ->withAvg('reviews', 'rating')
+            ->withSum(['orderItems as sold_count_sum' => function ($orderItemQuery) {
+                $orderItemQuery->whereHas('order', fn ($orderQuery) => $orderQuery->where('status', Order::STATUS_SELESAI));
+            }], 'quantity');
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where('name', 'ilike', "%{$search}%");
@@ -48,7 +54,7 @@ class CatalogController extends Controller
 
         match ($request->query('sort', 'latest')) {
             'cheapest' => $query->orderBy('price', 'asc'),
-            'best_selling' => $query->orderByDesc('sold_count'),
+            'best_selling' => $query->orderByDesc('sold_count_sum'),
             default => $query->orderByDesc('id'),
         };
 
@@ -69,6 +75,11 @@ class CatalogController extends Controller
                 'images',
                 'reviews' => fn($q) => $q->with('user:id,name')->latest()->limit(1),
             ])
+            ->withCount('reviews')
+            ->withAvg('reviews', 'rating')
+            ->withSum(['orderItems as sold_count_sum' => function ($orderItemQuery) {
+                $orderItemQuery->whereHas('order', fn ($orderQuery) => $orderQuery->where('status', Order::STATUS_SELESAI));
+            }], 'quantity')
             ->findOrFail($id);
 
         return response()->json([

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Catalog;
 
 use App\Http\Controllers\Controller;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\Review;
 use Illuminate\Http\JsonResponse;
@@ -25,7 +26,9 @@ class ProductDetailController extends Controller
 
         $ratingAvg = (float) ($product->reviews()->avg('rating') ?? 0);
         $ratingCount = $product->reviews()->count();
-        $soldCount = (int) $product->orderItems()->sum('quantity');
+        $soldCount = (int) $product->orderItems()
+            ->whereHas('order', fn ($orderQuery) => $orderQuery->where('status', Order::STATUS_SELESAI))
+            ->sum('quantity');
 
         $reviews = $product->reviews()
             ->with('user:id,name')

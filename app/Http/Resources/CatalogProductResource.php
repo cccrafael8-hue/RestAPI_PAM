@@ -24,9 +24,9 @@ class CatalogProductResource extends JsonResource
             'price' => (float) $this->price,
             'stock' => (int) $this->stock,
             'weight_grams' => (int) $this->weight_grams,
-            'sold_count' => (int) ($this->sold_count ?? 0),
-            'rating_avg' => (float) ($this->rating_avg ?? 0),
-            'rating_count' => (int) ($this->rating_count ?? 0),
+            'sold_count' => (int) ($this->sold_count_sum ?? $this->sold_count ?? 0),
+            'rating_avg' => round((float) ($this->reviews_avg_rating ?? $this->rating_avg ?? 0), 1),
+            'rating_count' => (int) ($this->reviews_count ?? $this->rating_count ?? 0),
             'image_url' => $this->resolveUrl($primaryPath),
             'images' => $this->whenLoaded('images', fn() => $this->images->map(fn($img) => [
                 'id' => $img->id,

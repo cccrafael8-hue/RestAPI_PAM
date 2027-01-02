@@ -21,14 +21,20 @@ class CategoryController extends Controller
 
     public function store(Request $request)
     {
-        $data = $request->validate(['name' => 'required|string|max:100|unique:categories,name']);
+        $data = $request->validate([
+            'name' => 'required|string|max:100|unique:categories,name',
+            'description' => 'nullable|string|max:500',
+        ]);
 
         return response()->json(Category::create($data)->refresh(), 201);
     }
 
     public function update(Request $request, Category $category)
     {
-        $data = $request->validate(['name' => 'required|string|max:100|unique:categories,name,'.$category->id]);
+        $data = $request->validate([
+            'name' => 'required|string|max:100|unique:categories,name,'.$category->id,
+            'description' => 'nullable|string|max:500',
+        ]);
         $category->update($data);
 
         return $category;

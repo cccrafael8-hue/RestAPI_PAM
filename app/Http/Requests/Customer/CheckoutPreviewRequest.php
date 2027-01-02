@@ -15,7 +15,7 @@ class CheckoutPreviewRequest extends FormRequest
     {
         return [
             'address_id' => ['required', 'integer', 'exists:addresses,id'],
-            'courier_code' => ['required', 'string', 'exists:shipping_couriers,code'],
+            'courier_code' => ['required', 'string', 'max:50'],
             'voucher_code' => ['nullable', 'string', 'max:50'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer'],
